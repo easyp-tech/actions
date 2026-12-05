@@ -70,6 +70,8 @@ EOF
 
 echo "Running GitLab CI workflow commands inside ${EASYP_IMAGE}..."
 docker run --rm \
+  -u "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   -v "${TMPDIR_WORK}:/workspace" \
   -w /workspace \
   --entrypoint /bin/sh \

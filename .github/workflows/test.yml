@@ -89,7 +89,6 @@ jobs:
         with:
           version: ${{ env.NIGHTLY_VERSION }}
           working-directory: test-v1-nomod
-          directory: proto
           root: proto
 
       - name: Breaking check on standalone v1 repo
@@ -97,7 +96,6 @@ jobs:
         with:
           version: ${{ env.NIGHTLY_VERSION }}
           working-directory: test-v1-nomod
-          directory: proto
           root: proto
           against: main
 
@@ -192,7 +190,7 @@ jobs:
 
       - name: Prepare legacy v0 fixture
         run: |
-          mkdir -p test-v0/proto/legacy/v1
+          mkdir -p test-v0/legacy/v1
           cat > test-v0/easyp.yaml <<'EOF'
           version: v1alpha
           lint:
@@ -201,7 +199,7 @@ jobs:
           breaking:
             against_git_ref: main
           EOF
-          cat > test-v0/proto/legacy/v1/legacy.proto <<'EOF'
+          cat > test-v0/legacy/v1/legacy.proto <<'EOF'
           syntax = "proto3";
 
           package legacy.v1;
@@ -222,14 +220,14 @@ jobs:
         with:
           version: ${{ env.V0_VERSION }}
           working-directory: test-v0
-          directory: proto
+          directory: legacy
 
       - name: Breaking check legacy v0 fixture
         uses: ./breaking
         with:
           version: ${{ env.V0_VERSION }}
           working-directory: test-v0
-          directory: proto
+          directory: legacy
           against: main
 
   gitlab-ci-smoke:
