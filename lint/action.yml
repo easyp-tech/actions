@@ -1,19 +1,31 @@
-name: 'EasyP Lint action'
-description: 'Run EasyP linter on protobuf files'
+name: 'EasyP Lint'
+description: 'Run EasyP linter on Protocol Buffers files with GitHub annotations'
 
 inputs:
   version:
-    description: 'EasyP version (docker image tag)'
-    required: false
-    default: 'latest'
-  directory:
-    description: 'Directory to lint'
-    required: false
-    default: '.'
-  config:
-    description: 'Path to config file'
+    description: 'EasyP release tag to install (empty reuses easyp on PATH or installs latest)'
     required: false
     default: ''
+  directory:
+    description: 'Relative path to directory with proto files (--path)'
+    required: false
+    default: '.'
+  root:
+    description: 'Optional root directory for file search (--root)'
+    required: false
+    default: ''
+  config:
+    description: 'Optional path to EasyP policy config file (--config on v1, --cfg on v0)'
+    required: false
+    default: ''
+  frozen:
+    description: 'Pass --frozen on EasyP v1: auto (enabled when protobuf.lock exists), true, or false'
+    required: false
+    default: 'auto'
+  working-directory:
+    description: 'Working directory where easyp lint runs'
+    required: false
+    default: '.'
 
 branding:
   icon: 'check-circle'
@@ -22,110 +34,101 @@ branding:
 runs:
   using: 'composite'
   steps:
-    - name: Pull EasyP image
-      shell: bash
-      run: docker pull ghcr.io/easyp-tech/easyp:${{ inputs.version }}
-
-    - name: Detect config flag placement
-      id: config-flag
-      shell: bash
-      run: |
-        # EasyP v0 and early v1 nightlies take a global --cfg; later v1 builds
-        # take --config after the command and reject the global flag.
-        PLACEMENT=none
-        if [ -n "${{ inputs.config }}" ]; then
-          PLACEMENT=global
-          HELP=$(docker run --rm ghcr.io/easyp-tech/easyp:${{ inputs.version }} lint --help 2>&1 || true)
-          if grep -qE -- '(^|[[:space:]])--config([[:space:]=]|$)' <<<"$HELP"; then
-            PLACEMENT=command
-          fi
-        fi
-        echo "placement=$PLACEMENT" >> "$GITHUB_OUTPUT"
-
-    - name: Download dependencies
-      shell: bash
-      run: |
-        GLOBAL_ARGS=""
-        if [ "${{ steps.config-flag.outputs.placement }}" = "global" ]; then
-          GLOBAL_ARGS="--cfg=/workspace/${{ inputs.config }}"
-        fi
-
-        docker run --rm \
-          -v ${{ github.workspace }}:/workspace \
-          -w /workspace \
-          -e EASYPPATH=/workspace/.easyp \
-          ghcr.io/easyp-tech/easyp:${{ inputs.version }} \
-          $GLOBAL_ARGS mod download
-
     - name: Run EasyP Lint
       shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FROZEN: ${{ inputs.frozen }}
+        INPUT_WORKDIR: ${{ inputs.working-directory }}
       run: |
-        DOCKER_ARGS=(
-          --rm
-          -v "${{ github.workspace }}:/workspace"
-          -w /workspace
-          -e EASYPPATH=/workspace/.easyp
-        )
+        set -euo pipefail
+        ACTION_DIR="$GITHUB_ACTION_PATH"
+        if command -v cygpath >/dev/null 2>&1; then
+          ACTION_DIR="$(cygpath -u "$ACTION_DIR")"
+        fi
 
-        GLOBAL_ARGS=()
-        CONFIG_ARGS=()
-        case "${{ steps.config-flag.outputs.placement }}" in
-          global) GLOBAL_ARGS+=( "--cfg=/workspace/${{ inputs.config }}" ) ;;
-          command) CONFIG_ARGS+=( "--config=/workspace/${{ inputs.config }}" ) ;;
-        esac
+        BIN_DIR=$(bash "${ACTION_DIR}/../scripts/ensure-easyp.sh" "$INPUT_VERSION")
+        if [ -n "$BIN_DIR" ]; then
+          export PATH="${BIN_DIR}:${PATH}"
+        fi
 
-        BASE_GLOBAL_ARGS=( "${GLOBAL_ARGS[@]}" )
-        GLOBAL_ARGS=( "${BASE_GLOBAL_ARGS[@]}" "--format=json" )
-        COMMAND_ARGS=( lint "${CONFIG_ARGS[@]}" "--path=${{ inputs.directory }}" )
+        # shellcheck source=../scripts/easyp-helpers.sh
+        source "${ACTION_DIR}/../scripts/easyp-helpers.sh"
+
+        cd "$INPUT_WORKDIR"
+
+        IS_V1=0
+        if easyp_is_v1; then
+          IS_V1=1
+        fi
+        FROZEN_FLAG=$(easyp_resolve_frozen_flag "$INPUT_FROZEN" "$PWD")
+
+        easyp_mod_download "$IS_V1" "$FROZEN_FLAG" "$INPUT_CONFIG"
+
+        BASE_GLOBAL_ARGS=()
+        COMMAND_ARGS=(lint)
+        if [ "$IS_V1" -eq 1 ]; then
+          if [ -n "$FROZEN_FLAG" ]; then
+            COMMAND_ARGS+=("$FROZEN_FLAG")
+          fi
+          if [ -n "$INPUT_CONFIG" ]; then
+            COMMAND_ARGS+=("--config=${INPUT_CONFIG}")
+          fi
+        else
+          if [ -n "$INPUT_CONFIG" ]; then
+            BASE_GLOBAL_ARGS+=("--cfg=${INPUT_CONFIG}")
+          fi
+        fi
+
+        if [ -n "$INPUT_ROOT" ]; then
+          COMMAND_ARGS+=("--root=${INPUT_ROOT}")
+        fi
+        COMMAND_ARGS+=("--path=${INPUT_DIRECTORY}")
 
         STDOUT_FILE=$(mktemp)
         STDERR_FILE=$(mktemp)
         trap 'rm -f "$STDOUT_FILE" "$STDERR_FILE"' EXIT
 
-        run_easyp() {
+        run_lint() {
+          local global_fmt="$1"
           : >"$STDOUT_FILE"
           : >"$STDERR_FILE"
-
-          if docker run "${DOCKER_ARGS[@]}" \
-            ghcr.io/easyp-tech/easyp:${{ inputs.version }} \
-            "${GLOBAL_ARGS[@]}" \
-            "${COMMAND_ARGS[@]}" >"$STDOUT_FILE" 2>"$STDERR_FILE"; then
-            EXIT_CODE=0
+          set +e
+          if [ "$global_fmt" -eq 1 ]; then
+            easyp "${BASE_GLOBAL_ARGS[@]}" --format=json "${COMMAND_ARGS[@]}" >"$STDOUT_FILE" 2>"$STDERR_FILE"
           else
-            EXIT_CODE=$?
+            easyp "${BASE_GLOBAL_ARGS[@]}" "${COMMAND_ARGS[@]}" --format=json >"$STDOUT_FILE" 2>"$STDERR_FILE"
           fi
+          EXIT_CODE=$?
+          set -e
         }
 
-        run_easyp
+        run_lint 1
         if [ "$EXIT_CODE" -ne 0 ] && grep -q 'flag provided but not defined: -format' "$STDERR_FILE"; then
-          GLOBAL_ARGS=( "${BASE_GLOBAL_ARGS[@]}" )
-          COMMAND_ARGS=( lint "${CONFIG_ARGS[@]}" "--format=json" "--path=${{ inputs.directory }}" )
-          run_easyp
+          run_lint 0
         fi
 
-        # Trim whitespace and check if output is empty
         TRIMMED=$(tr -d '[:space:]' < "$STDOUT_FILE")
         if [ -z "$TRIMMED" ]; then
           if [ "$EXIT_CODE" -eq 0 ]; then
-            echo "✅ No linting errors found"
+            echo "No linting errors found"
             exit 0
           fi
-
-          echo "❌ EasyP error:"
-          cat "$STDERR_FILE"
+          echo "EasyP lint failed:" >&2
+          cat "$STDERR_FILE" >&2
           exit "$EXIT_CODE"
         fi
 
-        # Check if output is valid JSON (first char should be '{')
         FIRST_CHAR=$(head -c1 "$STDOUT_FILE")
         if [ "$FIRST_CHAR" != "{" ]; then
-          echo "❌ EasyP error:"
-          cat "$STDERR_FILE"
-          cat "$STDOUT_FILE"
+          echo "EasyP lint failed:" >&2
+          cat "$STDERR_FILE" >&2
+          cat "$STDOUT_FILE" >&2
           exit "$EXIT_CODE"
         fi
 
-        # Parse JSON Lines and output in GitHub format
-        jq -r '"::error file=\(.Path),line=\(.Position.Line),col=\(.Position.Column),title=\(.RuleName)::\(.Message)"' < "$STDOUT_FILE"
-
+        easyp_emit_json_annotations "$STDOUT_FILE"
         exit 1

@@ -1,0 +1,91 @@
+spec:
+  inputs:
+    stage:
+      default: test
+      description: "GitLab CI stage for EasyP code generation check"
+    job_name:
+      default: "easyp:generate"
+      description: "Job name"
+    version:
+      default: "latest"
+      description: "EasyP version tag (e.g. v1.0.0 or v1.0.0-nightly.20261014.1)"
+    image:
+      default: ""
+      description: "Optional custom container image (defaults to ghcr.io/easyp-tech/easyp:<version>)"
+    config:
+      default: ""
+      description: "Optional generation config file (--config)"
+    project:
+      default: ""
+      description: "Space-separated generation project directories (--project)"
+    all:
+      type: boolean
+      default: false
+      description: "Pass --all to generate every project below the working directory"
+    frozen:
+      type: boolean
+      default: true
+      description: "Pass --frozen when protobuf.lock exists"
+    verify_clean:
+      type: boolean
+      default: true
+      description: "Fail if tracked generated files differ or untracked files appear under check_path"
+    check_path:
+      default: "."
+      description: "Path verified by git diff / git ls-files when verify_clean is true"
+---
+"$[[ inputs.job_name ]]":
+  stage: "$[[ inputs.stage ]]"
+  image:
+    name: "$[[ inputs.image || 'ghcr.io/easyp-tech/easyp:' + inputs.version ]]"
+    entrypoint: [""]
+  variables:
+    EASYP_VERSION: "$[[ inputs.version ]]"
+    EASYP_GEN_CONFIG: "$[[ inputs.config ]]"
+    EASYP_GEN_PROJECT: "$[[ inputs.project ]]"
+    EASYP_GEN_ALL: "$[[ inputs.all ]]"
+    EASYP_FROZEN: "$[[ inputs.frozen ]]"
+    EASYP_GEN_VERIFY_CLEAN: "$[[ inputs.verify_clean ]]"
+    EASYP_GEN_CHECK_PATH: "$[[ inputs.check_path ]]"
+    EASYPPATH: "${CI_PROJECT_DIR}/.easyp"
+  cache:
+    key:
+      files:
+        - protobuf.lock
+    paths:
+      - .easyp/v1
+  before_script:
+    - |
+      if ! command -v easyp >/dev/null 2>&1; then
+        if [ -x /easyp ]; then
+          ln -sf /easyp /usr/local/bin/easyp 2>/dev/null || export PATH="/:${PATH}"
+        else
+          curl -fsSL https://easyp.tech/install.sh | sh -s -- -b "${HOME}/.local/bin" "${EASYP_VERSION}"
+          export PATH="${HOME}/.local/bin:${PATH}"
+        fi
+      fi
+      easyp --version
+  script:
+    - |
+      set -eu
+      FROZEN_FLAG=""
+      if [ "${EASYP_FROZEN}" = "true" ] && [ -f protobuf.lock ]; then
+        FROZEN_FLAG="--frozen"
+      fi
+      if [ -f protobuf.mod ]; then
+        easyp mod download ${FROZEN_FLAG}
+      fi
+      set -- generate
+      [ -n "${FROZEN_FLAG}" ] && set -- "$@" "${FROZEN_FLAG}"
+      [ -n "${EASYP_GEN_CONFIG}" ] && set -- "$@" "--config=${EASYP_GEN_CONFIG}"
+      [ "${EASYP_GEN_ALL}" = "true" ] && set -- "$@" "--all"
+      if [ -n "${EASYP_GEN_PROJECT}" ]; then
+        for proj in ${EASYP_GEN_PROJECT}; do
+          set -- "$@" "--project=${proj}"
+        done
+      fi
+      easyp "$@"
+      if [ "${EASYP_GEN_VERIFY_CLEAN}" = "true" ]; then
+        git diff --exit-code -- "${EASYP_GEN_CHECK_PATH}"
+        test -z "$(git ls-files --others --exclude-standard -- "${EASYP_GEN_CHECK_PATH}")"
+      fi

@@ -1,0 +1,130 @@
+# Reusable EasyP v1 CI/CD job templates for GitLab CI.
+#
+# Include from any GitLab CE/EE or GitLab.com project:
+#   include:
+#     - remote: 'https://easyp.tech/ci/gitlab.yml'
+#
+# Override EASYP_VERSION (e.g. "v1.0.0" or "v1.0.0-nightly.20261014.1") in your
+# pipeline variables, then extend any combination of:
+#   .easyp:validate-config, .easyp:lint, .easyp:breaking, .easyp:generate
+
+variables:
+  EASYP_VERSION: "latest"
+  EASYP_IMAGE: "ghcr.io/easyp-tech/easyp:${EASYP_VERSION}"
+  EASYP_FROZEN: "true"
+  EASYP_PROTO_PATH: "."
+  EASYP_PROTO_ROOT: ""
+  EASYP_CONFIG: ""
+  EASYP_GEN_CONFIG: ""
+  EASYP_GEN_PROJECT: ""
+  EASYP_GEN_ALL: "false"
+  EASYP_GEN_VERIFY_CLEAN: "true"
+  EASYP_GEN_CHECK_PATH: "."
+  EASYP_AGAINST: ""
+  EASYPPATH: "${CI_PROJECT_DIR}/.easyp"
+
+.easyp:base:
+  image:
+    name: "${EASYP_IMAGE}"
+    entrypoint: [""]
+  cache:
+    key:
+      files:
+        - protobuf.lock
+    paths:
+      - .easyp/v1
+  before_script:
+    - |
+      if ! command -v easyp >/dev/null 2>&1; then
+        if [ -x /easyp ]; then
+          ln -sf /easyp /usr/local/bin/easyp 2>/dev/null || export PATH="/:${PATH}"
+        else
+          curl -fsSL https://easyp.tech/install.sh | sh -s -- -b "${HOME}/.local/bin" "${EASYP_VERSION}"
+          export PATH="${HOME}/.local/bin:${PATH}"
+        fi
+      fi
+      easyp --version
+
+.easyp:validate-config:
+  extends: .easyp:base
+  script:
+    - |
+      set -eu
+      if [ -n "${EASYP_CONFIG}" ]; then
+        easyp validate-config --format text --config "${EASYP_CONFIG}"
+      else
+        easyp validate-config --format text
+      fi
+
+.easyp:lint:
+  extends: .easyp:base
+  script:
+    - |
+      set -eu
+      FROZEN_FLAG=""
+      if [ "${EASYP_FROZEN}" = "true" ] && [ -f protobuf.lock ]; then
+        FROZEN_FLAG="--frozen"
+      fi
+      if [ -f protobuf.mod ]; then
+        easyp mod download ${FROZEN_FLAG}
+      fi
+      set -- lint
+      [ -n "${FROZEN_FLAG}" ] && set -- "$@" "${FROZEN_FLAG}"
+      [ -n "${EASYP_CONFIG}" ] && set -- "$@" "--config=${EASYP_CONFIG}"
+      [ -n "${EASYP_PROTO_ROOT}" ] && set -- "$@" "--root=${EASYP_PROTO_ROOT}"
+      set -- "$@" "--path=${EASYP_PROTO_PATH}"
+      easyp "$@"
+
+.easyp:breaking:
+  extends: .easyp:base
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      set -eu
+      FROZEN_FLAG=""
+      if [ "${EASYP_FROZEN}" = "true" ] && [ -f protobuf.lock ]; then
+        FROZEN_FLAG="--frozen"
+      fi
+      if [ -f protobuf.mod ]; then
+        easyp mod download ${FROZEN_FLAG}
+      fi
+      AGAINST="${EASYP_AGAINST}"
+      if [ -z "${AGAINST}" ]; then
+        TARGET_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-${CI_DEFAULT_BRANCH:-main}}"
+        git fetch origin "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}" >/dev/null 2>&1 || true
+        AGAINST="refs/remotes/origin/${TARGET_BRANCH}"
+      fi
+      set -- breaking
+      [ -n "${FROZEN_FLAG}" ] && set -- "$@" "${FROZEN_FLAG}"
+      [ -n "${EASYP_CONFIG}" ] && set -- "$@" "--config=${EASYP_CONFIG}"
+      [ -n "${EASYP_PROTO_ROOT}" ] && set -- "$@" "--root=${EASYP_PROTO_ROOT}"
+      set -- "$@" "--against=${AGAINST}" "--path=${EASYP_PROTO_PATH}"
+      easyp "$@"
+
+.easyp:generate:
+  extends: .easyp:base
+  script:
+    - |
+      set -eu
+      FROZEN_FLAG=""
+      if [ "${EASYP_FROZEN}" = "true" ] && [ -f protobuf.lock ]; then
+        FROZEN_FLAG="--frozen"
+      fi
+      if [ -f protobuf.mod ]; then
+        easyp mod download ${FROZEN_FLAG}
+      fi
+      set -- generate
+      [ -n "${FROZEN_FLAG}" ] && set -- "$@" "${FROZEN_FLAG}"
+      [ -n "${EASYP_GEN_CONFIG}" ] && set -- "$@" "--config=${EASYP_GEN_CONFIG}"
+      [ "${EASYP_GEN_ALL}" = "true" ] && set -- "$@" "--all"
+      if [ -n "${EASYP_GEN_PROJECT}" ]; then
+        for proj in ${EASYP_GEN_PROJECT}; do
+          set -- "$@" "--project=${proj}"
+        done
+      fi
+      easyp "$@"
+      if [ "${EASYP_GEN_VERIFY_CLEAN}" = "true" ]; then
+        git diff --exit-code -- "${EASYP_GEN_CHECK_PATH}"
+        test -z "$(git ls-files --others --exclude-standard -- "${EASYP_GEN_CHECK_PATH}")"
+      fi

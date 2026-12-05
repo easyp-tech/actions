@@ -1,0 +1,73 @@
+spec:
+  inputs:
+    stage:
+      default: test
+      description: "GitLab CI stage for EasyP linting"
+    job_name:
+      default: "easyp:lint"
+      description: "Job name"
+    version:
+      default: "latest"
+      description: "EasyP version tag (e.g. v1.0.0 or v1.0.0-nightly.20261014.1)"
+    image:
+      default: ""
+      description: "Optional custom container image (defaults to ghcr.io/easyp-tech/easyp:<version>)"
+    path:
+      default: "."
+      description: "Relative path to directory with proto files (--path)"
+    root:
+      default: ""
+      description: "Optional root directory for file search (--root)"
+    config:
+      default: ""
+      description: "Optional policy config file (--config)"
+    frozen:
+      type: boolean
+      default: true
+      description: "Pass --frozen when protobuf.lock exists"
+---
+"$[[ inputs.job_name ]]":
+  stage: "$[[ inputs.stage ]]"
+  image:
+    name: "$[[ inputs.image || 'ghcr.io/easyp-tech/easyp:' + inputs.version ]]"
+    entrypoint: [""]
+  variables:
+    EASYP_VERSION: "$[[ inputs.version ]]"
+    EASYP_PROTO_PATH: "$[[ inputs.path ]]"
+    EASYP_PROTO_ROOT: "$[[ inputs.root ]]"
+    EASYP_CONFIG: "$[[ inputs.config ]]"
+    EASYP_FROZEN: "$[[ inputs.frozen ]]"
+    EASYPPATH: "${CI_PROJECT_DIR}/.easyp"
+  cache:
+    key:
+      files:
+        - protobuf.lock
+    paths:
+      - .easyp/v1
+  before_script:
+    - |
+      if ! command -v easyp >/dev/null 2>&1; then
+        if [ -x /easyp ]; then
+          ln -sf /easyp /usr/local/bin/easyp 2>/dev/null || export PATH="/:${PATH}"
+        else
+          curl -fsSL https://easyp.tech/install.sh | sh -s -- -b "${HOME}/.local/bin" "${EASYP_VERSION}"
+          export PATH="${HOME}/.local/bin:${PATH}"
+        fi
+      fi
+      easyp --version
+  script:
+    - |
+      set -eu
+      FROZEN_FLAG=""
+      if [ "${EASYP_FROZEN}" = "true" ] && [ -f protobuf.lock ]; then
+        FROZEN_FLAG="--frozen"
+      fi
+      if [ -f protobuf.mod ]; then
+        easyp mod download ${FROZEN_FLAG}
+      fi
+      set -- lint
+      [ -n "${FROZEN_FLAG}" ] && set -- "$@" "${FROZEN_FLAG}"
+      [ -n "${EASYP_CONFIG}" ] && set -- "$@" "--config=${EASYP_CONFIG}"
+      [ -n "${EASYP_PROTO_ROOT}" ] && set -- "$@" "--root=${EASYP_PROTO_ROOT}"
+      set -- "$@" "--path=${EASYP_PROTO_PATH}"
+      easyp "$@"
