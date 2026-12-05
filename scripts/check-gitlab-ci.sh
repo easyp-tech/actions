@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
 # Validate GitLab CI YAML syntax (remote template + GitLab 16+ components) and
 # run an end-to-end containerized smoke test of the EasyP v1 commands against
-# the current EasyP nightly Docker image.
+# the latest stable EasyP v1 Docker image (falling back to nightly pre-GA).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EASYP_VERSION="${EASYP_TEST_VERSION:-v1.0.0-nightly.20261014.1}"
+FALLBACK_VERSION="v1.0.0-nightly.20261014.1"
+if [ -n "${EASYP_TEST_VERSION:-}" ]; then
+  EASYP_VERSION="${EASYP_TEST_VERSION}"
+else
+  LATEST_VERSION=$(sh "${ROOT_DIR}/scripts/resolve-easyp.sh" latest 2>/dev/null || true)
+  case "${LATEST_VERSION}" in
+    v1.*)
+      if command -v docker >/dev/null 2>&1 && docker manifest inspect "ghcr.io/easyp-tech/easyp:${LATEST_VERSION}" >/dev/null 2>&1; then
+        EASYP_VERSION="${LATEST_VERSION}"
+      else
+        EASYP_VERSION="${FALLBACK_VERSION}"
+      fi
+      ;;
+    *)
+      EASYP_VERSION="${FALLBACK_VERSION}"
+      ;;
+  esac
+fi
 EASYP_IMAGE="ghcr.io/easyp-tech/easyp:${EASYP_VERSION}"
 
 echo "Validating GitLab CI YAML files..."

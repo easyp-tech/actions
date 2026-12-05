@@ -12,7 +12,7 @@ include:
   - remote: 'https://easyp.tech/ci/gitlab.yml'
 
 variables:
-  EASYP_VERSION: "v1.0.0"   # or "v1.0.0-nightly.20261014.1" before v1.0.0 GA
+  EASYP_VERSION: "v1.0.0"
   EASYP_PROTO_PATH: "proto"
   EASYP_GEN_CHECK_PATH: "gen"
 

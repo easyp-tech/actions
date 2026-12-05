@@ -16,7 +16,7 @@ All actions run native SHA-256-verified EasyP binaries across **Linux, macOS, an
 
 ### Quick Start (EasyP v1)
 
-Pin `EASYP_VERSION` to a release tag (for example `v1.0.0`, or `v1.0.0-nightly.20261014.1` during pre-GA testing). Once `setup` runs, subsequent actions in the same job reuse the installed binary automatically:
+Pin `EASYP_VERSION` to a release tag such as `v1.0.0`. Once `setup` runs, subsequent actions in the same job reuse the installed binary automatically:
 
 ```yaml
 name: protobuf-ci
@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 env:
-  EASYP_VERSION: v1.0.0   # or v1.0.0-nightly.20261014.1 before v1.0.0 GA
+  EASYP_VERSION: v1.0.0
 
 jobs:
   verify:
@@ -72,7 +72,7 @@ include:
   - remote: 'https://easyp.tech/ci/gitlab.yml'
 
 variables:
-  EASYP_VERSION: "v1.0.0"   # or "v1.0.0-nightly.20261014.1" before v1.0.0 GA
+  EASYP_VERSION: "v1.0.0"
   EASYP_PROTO_PATH: "proto"
   EASYP_GEN_CHECK_PATH: "gen"
 
