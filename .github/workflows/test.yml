@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  NIGHTLY_VERSION: "v1.0.0-nightly.20261014.1"
+  NIGHTLY_FALLBACK_VERSION: "v1.0.0-nightly.20261014.1"
   V0_VERSION: "v0.17.0"
 
 jobs:
@@ -23,25 +23,64 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup EasyP nightly
+      - name: Resolve v1 target version
+        id: target
+        shell: bash
+        run: |
+          LATEST=$(sh scripts/resolve-easyp.sh latest 2>/dev/null || true)
+          case "$LATEST" in
+            v1.*)
+              if curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"; then
+                echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
+                echo "is_latest=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
+                echo "is_latest=false" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
+            *)
+              echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
+              echo "is_latest=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      - name: Setup EasyP v1
         id: setup
         uses: ./setup
         with:
-          version: ${{ env.NIGHTLY_VERSION }}
+          version: ${{ steps.target.outputs.is_latest == 'true' && 'latest' || steps.target.outputs.version }}
 
       - name: Verify installed binaries
         shell: bash
         run: |
           echo "Resolved version: ${{ steps.setup.outputs.version }}"
-          test "${{ steps.setup.outputs.version }}" = "${{ env.NIGHTLY_VERSION }}"
-          easyp --version | grep -F "${{ env.NIGHTLY_VERSION }}"
+          test "${{ steps.setup.outputs.version }}" = "${{ steps.target.outputs.version }}"
+          easyp --version | grep -F "${{ steps.target.outputs.version }}"
           command -v easyp-mcp
 
-  v1-nightly-e2e:
-    name: v1 Nightly E2E (with & without protobuf.mod)
+  v1-e2e:
+    name: v1 E2E (with & without protobuf.mod)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve v1 target version
+        id: target
+        shell: bash
+        run: |
+          LATEST=$(sh scripts/resolve-easyp.sh latest 2>/dev/null || true)
+          case "$LATEST" in
+            v1.*)
+              if curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"; then
+                echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
+              else
+                echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
+            *)
+              echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
 
       - name: Prepare standalone v1 fixture (no protobuf.mod)
         run: |
@@ -81,20 +120,20 @@ jobs:
       - name: Validate standalone v1 config (auto-installs requested version)
         uses: ./validate-config
         with:
-          version: ${{ env.NIGHTLY_VERSION }}
+          version: ${{ steps.target.outputs.version }}
           working-directory: test-v1-nomod
 
       - name: Lint standalone v1 repo without protobuf.mod
         uses: ./lint
         with:
-          version: ${{ env.NIGHTLY_VERSION }}
+          version: ${{ steps.target.outputs.version }}
           working-directory: test-v1-nomod
           root: proto
 
       - name: Breaking check on standalone v1 repo
         uses: ./breaking
         with:
-          version: ${{ env.NIGHTLY_VERSION }}
+          version: ${{ steps.target.outputs.version }}
           working-directory: test-v1-nomod
           root: proto
           against: main
@@ -102,7 +141,7 @@ jobs:
       - name: Setup EasyP once for module fixture
         uses: ./setup
         with:
-          version: ${{ env.NIGHTLY_VERSION }}
+          version: ${{ steps.target.outputs.version }}
 
       - name: Prepare full v1 module + generation fixture
         run: |
