@@ -1,0 +1,45 @@
+spec:
+  inputs:
+    stage:
+      default: test
+      description: "GitLab CI stage for EasyP config validation"
+    job_name:
+      default: "easyp:validate-config"
+      description: "Job name"
+    version:
+      default: "latest"
+      description: "EasyP version tag (e.g. v1.0.0 or v1.0.0-nightly.20261014.1)"
+    image:
+      default: ""
+      description: "Optional custom container image (defaults to ghcr.io/easyp-tech/easyp:<version>)"
+    config:
+      default: ""
+      description: "Optional config file or directory to validate"
+---
+"$[[ inputs.job_name ]]":
+  stage: "$[[ inputs.stage ]]"
+  image:
+    name: "$[[ inputs.image || 'ghcr.io/easyp-tech/easyp:' + inputs.version ]]"
+    entrypoint: [""]
+  variables:
+    EASYP_VERSION: "$[[ inputs.version ]]"
+    EASYP_CONFIG: "$[[ inputs.config ]]"
+  before_script:
+    - |
+      if ! command -v easyp >/dev/null 2>&1; then
+        if [ -x /easyp ]; then
+          ln -sf /easyp /usr/local/bin/easyp 2>/dev/null || export PATH="/:${PATH}"
+        else
+          curl -fsSL https://easyp.tech/install.sh | sh -s -- -b "${HOME}/.local/bin" "${EASYP_VERSION}"
+          export PATH="${HOME}/.local/bin:${PATH}"
+        fi
+      fi
+      easyp --version
+  script:
+    - |
+      set -eu
+      if [ -n "${EASYP_CONFIG}" ]; then
+        easyp validate-config --format text --config "${EASYP_CONFIG}"
+      else
+        easyp validate-config --format text
+      fi

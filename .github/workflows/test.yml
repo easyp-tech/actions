@@ -1,0 +1,240 @@
+name: test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY_VERSION: "v1.0.0-nightly.20261014.1"
+  V0_VERSION: "v0.17.0"
+
+jobs:
+  setup-cross-platform:
+    name: Setup (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup EasyP nightly
+        id: setup
+        uses: ./setup
+        with:
+          version: ${{ env.NIGHTLY_VERSION }}
+
+      - name: Verify installed binaries
+        shell: bash
+        run: |
+          echo "Resolved version: ${{ steps.setup.outputs.version }}"
+          test "${{ steps.setup.outputs.version }}" = "${{ env.NIGHTLY_VERSION }}"
+          easyp --version | grep -F "${{ env.NIGHTLY_VERSION }}"
+          command -v easyp-mcp
+
+  v1-nightly-e2e:
+    name: v1 Nightly E2E (with & without protobuf.mod)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare standalone v1 fixture (no protobuf.mod)
+        run: |
+          mkdir -p test-v1-nomod/proto/hello/v1
+          cat > test-v1-nomod/easyp.yaml <<'EOF'
+          version: v1
+          linters:
+            default: STANDARD
+          breaking:
+            baseline: git:main
+            categories: [FILE]
+          EOF
+          cat > test-v1-nomod/proto/hello/v1/hello.proto <<'EOF'
+          syntax = "proto3";
+
+          package hello.v1;
+
+          message GreetRequest {
+            string name = 1;
+          }
+
+          message GreetResponse {
+            string greeting = 1;
+          }
+
+          service HelloService {
+            rpc Greet(GreetRequest) returns (GreetResponse);
+          }
+          EOF
+          cd test-v1-nomod
+          git init -b main
+          git config user.name "CI Test"
+          git config user.email "ci@example.com"
+          git add .
+          git commit -m "baseline"
+
+      - name: Validate standalone v1 config (auto-installs requested version)
+        uses: ./validate-config
+        with:
+          version: ${{ env.NIGHTLY_VERSION }}
+          working-directory: test-v1-nomod
+
+      - name: Lint standalone v1 repo without protobuf.mod
+        uses: ./lint
+        with:
+          version: ${{ env.NIGHTLY_VERSION }}
+          working-directory: test-v1-nomod
+          root: proto
+
+      - name: Breaking check on standalone v1 repo
+        uses: ./breaking
+        with:
+          version: ${{ env.NIGHTLY_VERSION }}
+          working-directory: test-v1-nomod
+          root: proto
+          against: main
+
+      - name: Setup EasyP once for module fixture
+        uses: ./setup
+        with:
+          version: ${{ env.NIGHTLY_VERSION }}
+
+      - name: Prepare full v1 module + generation fixture
+        run: |
+          mkdir -p test-v1-mod/proto/demo/v1
+          cat > test-v1-mod/protobuf.mod <<'EOF'
+          module github.com/easyp-tech/actions-e2e
+          roots proto
+          EOF
+          cat > test-v1-mod/protobuf.lock <<'EOF'
+          version: 1
+          modules: []
+          EOF
+          cat > test-v1-mod/easyp.yaml <<'EOF'
+          version: v1
+          linters:
+            default: STANDARD
+          breaking:
+            baseline: git:main
+            categories: [FILE]
+          EOF
+          cat > test-v1-mod/easyp.gen.yaml <<'EOF'
+          version: v1
+          plugins:
+            - name: python
+              out: gen/python
+          EOF
+          cat > test-v1-mod/proto/demo/v1/demo.proto <<'EOF'
+          syntax = "proto3";
+
+          package demo.v1;
+
+          message PingRequest {
+            string message = 1;
+          }
+
+          message PingResponse {
+            string message = 1;
+          }
+
+          service DemoService {
+            rpc Ping(PingRequest) returns (PingResponse);
+          }
+          EOF
+          cd test-v1-mod
+          git init -b main
+          git config user.name "CI Test"
+          git config user.email "ci@example.com"
+          easyp generate --frozen
+          git add .
+          git commit -m "baseline"
+
+      - name: Validate full v1 module config (reuses setup binary)
+        uses: ./validate-config
+        with:
+          working-directory: test-v1-mod
+
+      - name: Lint full v1 module (--frozen)
+        uses: ./lint
+        with:
+          working-directory: test-v1-mod
+          directory: .
+          frozen: 'true'
+
+      - name: Breaking check full v1 module (--frozen)
+        uses: ./breaking
+        with:
+          working-directory: test-v1-mod
+          directory: .
+          against: main
+          frozen: 'true'
+
+      - name: Generate and verify clean output (--frozen)
+        uses: ./generate
+        with:
+          working-directory: test-v1-mod
+          frozen: 'true'
+          verify-clean: 'true'
+          check-path: gen
+
+  v0-compat-e2e:
+    name: v0 Backward Compatibility (v0.17.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare legacy v0 fixture
+        run: |
+          mkdir -p test-v0/legacy/v1
+          cat > test-v0/easyp.yaml <<'EOF'
+          version: v1alpha
+          lint:
+            use:
+              - MINIMAL
+          breaking:
+            against_git_ref: main
+          EOF
+          cat > test-v0/legacy/v1/legacy.proto <<'EOF'
+          syntax = "proto3";
+
+          package legacy.v1;
+
+          message Item {
+            string id = 1;
+          }
+          EOF
+          cd test-v0
+          git init -b main
+          git config user.name "CI Test"
+          git config user.email "ci@example.com"
+          git add .
+          git commit -m "baseline"
+
+      - name: Lint legacy v0 fixture
+        uses: ./lint
+        with:
+          version: ${{ env.V0_VERSION }}
+          working-directory: test-v0
+          directory: legacy
+
+      - name: Breaking check legacy v0 fixture
+        uses: ./breaking
+        with:
+          version: ${{ env.V0_VERSION }}
+          working-directory: test-v0
+          directory: legacy
+          against: main
+
+  gitlab-ci-smoke:
+    name: GitLab CI Templates & Components Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate GitLab CI templates and container commands
+        run: bash scripts/check-gitlab-ci.sh

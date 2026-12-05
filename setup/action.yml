@@ -1,0 +1,67 @@
+name: 'Setup EasyP'
+description: 'Install and cache the EasyP CLI (easyp and easyp-mcp) with SHA-256 checksum verification'
+
+inputs:
+  version:
+    description: 'EasyP release tag to install (for example v1.0.0, v1.0.0-nightly.20261014.1, or latest)'
+    required: false
+    default: 'latest'
+  cache:
+    description: 'Cache the installed EasyP binary between workflow runs'
+    required: false
+    default: 'true'
+
+outputs:
+  version:
+    description: 'Resolved EasyP release tag'
+    value: ${{ steps.resolve.outputs.tag }}
+  cache-hit:
+    description: 'Whether the EasyP binary was restored from cache'
+    value: ${{ steps.cache.outputs.cache-hit || 'false' }}
+
+branding:
+  icon: 'download'
+  color: 'blue'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Resolve EasyP release
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        ACTION_DIR="$GITHUB_ACTION_PATH"
+        if command -v cygpath >/dev/null 2>&1; then
+          ACTION_DIR="$(cygpath -u "$ACTION_DIR")"
+        fi
+        bash "${ACTION_DIR}/../scripts/resolve-easyp.sh" "$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+
+    - name: Cache EasyP binary
+      id: cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.resolve.outputs.native_dir }}
+        key: easyp-bin-${{ steps.resolve.outputs.os }}-${{ steps.resolve.outputs.arch }}-${{ steps.resolve.outputs.tag }}
+
+    - name: Install EasyP binary
+      shell: bash
+      env:
+        EASYP_TAG: ${{ steps.resolve.outputs.tag }}
+        EASYP_OS: ${{ steps.resolve.outputs.os }}
+        EASYP_ARCH: ${{ steps.resolve.outputs.arch }}
+        EASYP_EXT: ${{ steps.resolve.outputs.ext }}
+        EASYP_BIN_DIR: ${{ steps.resolve.outputs.bin_dir }}
+        EASYP_NATIVE_DIR: ${{ steps.resolve.outputs.native_dir }}
+      run: |
+        ACTION_DIR="$GITHUB_ACTION_PATH"
+        if command -v cygpath >/dev/null 2>&1; then
+          ACTION_DIR="$(cygpath -u "$ACTION_DIR")"
+        fi
+        bash "${ACTION_DIR}/../scripts/install-easyp.sh" \
+          "$EASYP_TAG" "$EASYP_OS" "$EASYP_ARCH" "$EASYP_EXT" "$EASYP_BIN_DIR"
+        printf '%s\n' "$EASYP_NATIVE_DIR" >> "$GITHUB_PATH"
+        export PATH="${EASYP_BIN_DIR}:${PATH}"
+        easyp --version

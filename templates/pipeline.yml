@@ -1,0 +1,58 @@
+spec:
+  inputs:
+    stage:
+      default: test
+      description: "GitLab CI stage for EasyP jobs"
+    version:
+      default: "latest"
+      description: "EasyP version tag (e.g. v1.0.0 or v1.0.0-nightly.20261014.1)"
+    image:
+      default: ""
+      description: "Optional custom container image (defaults to ghcr.io/easyp-tech/easyp:<version>)"
+    path:
+      default: "."
+      description: "Relative path to directory with proto files (--path)"
+    root:
+      default: ""
+      description: "Optional root directory for file search (--root)"
+    against:
+      default: ""
+      description: "Git ref to compare against for breaking checks"
+    frozen:
+      type: boolean
+      default: true
+      description: "Pass --frozen when protobuf.lock exists"
+    gen_check_path:
+      default: "."
+      description: "Path verified for clean generated output"
+---
+include:
+  - local: "/templates/validate-config.yml"
+    inputs:
+      stage: "$[[ inputs.stage ]]"
+      version: "$[[ inputs.version ]]"
+      image: "$[[ inputs.image ]]"
+  - local: "/templates/lint.yml"
+    inputs:
+      stage: "$[[ inputs.stage ]]"
+      version: "$[[ inputs.version ]]"
+      image: "$[[ inputs.image ]]"
+      path: "$[[ inputs.path ]]"
+      root: "$[[ inputs.root ]]"
+      frozen: "$[[ inputs.frozen ]]"
+  - local: "/templates/breaking.yml"
+    inputs:
+      stage: "$[[ inputs.stage ]]"
+      version: "$[[ inputs.version ]]"
+      image: "$[[ inputs.image ]]"
+      path: "$[[ inputs.path ]]"
+      root: "$[[ inputs.root ]]"
+      against: "$[[ inputs.against ]]"
+      frozen: "$[[ inputs.frozen ]]"
+  - local: "/templates/generate.yml"
+    inputs:
+      stage: "$[[ inputs.stage ]]"
+      version: "$[[ inputs.version ]]"
+      image: "$[[ inputs.image ]]"
+      frozen: "$[[ inputs.frozen ]]"
+      check_path: "$[[ inputs.gen_check_path ]]"

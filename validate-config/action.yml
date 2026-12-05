@@ -1,0 +1,76 @@
+name: 'EasyP Validate Config'
+description: 'Validate EasyP v1 configuration files (easyp.yaml, easyp.gen.yaml, protobuf.mod)'
+
+inputs:
+  version:
+    description: 'EasyP release tag to install (empty reuses easyp on PATH or installs latest)'
+    required: false
+    default: ''
+  working-directory:
+    description: 'Working directory where easyp validate-config runs'
+    required: false
+    default: '.'
+  config:
+    description: 'Optional config file or directory to validate'
+    required: false
+    default: ''
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run EasyP validate-config
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_WORKDIR: ${{ inputs.working-directory }}
+        INPUT_CONFIG: ${{ inputs.config }}
+      run: |
+        set -euo pipefail
+        ACTION_DIR="$GITHUB_ACTION_PATH"
+        if command -v cygpath >/dev/null 2>&1; then
+          ACTION_DIR="$(cygpath -u "$ACTION_DIR")"
+        fi
+
+        BIN_DIR=$(bash "${ACTION_DIR}/../scripts/ensure-easyp.sh" "$INPUT_VERSION")
+        if [ -n "$BIN_DIR" ]; then
+          export PATH="${BIN_DIR}:${PATH}"
+        fi
+
+        if ! easyp validate-config --help >/dev/null 2>&1; then
+          echo "::error::easyp validate-config requires EasyP v1 (installed: $(easyp --version 2>&1 || echo unknown))"
+          exit 1
+        fi
+
+        cd "$INPUT_WORKDIR"
+
+        ARGS=(validate-config --format=json)
+        if [ -n "$INPUT_CONFIG" ]; then
+          ARGS+=(--config "$INPUT_CONFIG")
+        fi
+
+        STDOUT_FILE=$(mktemp)
+        STDERR_FILE=$(mktemp)
+        trap 'rm -f "$STDOUT_FILE" "$STDERR_FILE"' EXIT
+
+        set +e
+        easyp "${ARGS[@]}" >"$STDOUT_FILE" 2>"$STDERR_FILE"
+        EXIT_CODE=$?
+        set -e
+
+        if [ -s "$STDOUT_FILE" ] && command -v jq >/dev/null 2>&1 && jq -e 'type == "object"' "$STDOUT_FILE" >/dev/null 2>&1; then
+          jq -r '(.warnings // [])[] | "::warning file=\(.file // ""),line=\(.line // 1),col=\(.column // 1),title=\(.code // "VALIDATE")::\(.message // "")"' "$STDOUT_FILE"
+          jq -r '(.errors // [])[] | "::error file=\(.file // ""),line=\(.line // 1),col=\(.column // 1),title=\(.code // "VALIDATE")::\(.message // "")"' "$STDOUT_FILE"
+        elif [ "$EXIT_CODE" -ne 0 ]; then
+          cat "$STDERR_FILE" >&2
+          cat "$STDOUT_FILE" >&2
+        fi
+
+        if [ "$EXIT_CODE" -eq 0 ]; then
+          echo "EasyP configuration is valid"
+          exit 0
+        fi
+        exit "$EXIT_CODE"
