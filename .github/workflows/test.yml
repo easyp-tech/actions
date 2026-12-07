@@ -4,12 +4,12 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  NIGHTLY_FALLBACK_VERSION: "v1.0.0-nightly.20261014.1"
   V0_VERSION: "v0.17.0"
 
 jobs:
@@ -27,20 +27,15 @@ jobs:
         id: target
         shell: bash
         run: |
-          LATEST=$(sh scripts/resolve-easyp.sh latest 2>/dev/null || true)
+          LATEST=$(bash scripts/resolve-easyp.sh latest | awk -F= '$1=="tag"{print $2}')
           case "$LATEST" in
             v1.*)
-              if curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"; then
-                echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
-                echo "is_latest=true" >> "$GITHUB_OUTPUT"
-              else
-                echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
-                echo "is_latest=false" >> "$GITHUB_OUTPUT"
-              fi
+              curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"
+              echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
-              echo "is_latest=false" >> "$GITHUB_OUTPUT"
+              echo "error: expected latest release to be v1.*, got '${LATEST}'" >&2
+              exit 1
               ;;
           esac
 
@@ -48,7 +43,7 @@ jobs:
         id: setup
         uses: ./setup
         with:
-          version: ${{ steps.target.outputs.is_latest == 'true' && 'latest' || steps.target.outputs.version }}
+          version: latest
 
       - name: Verify installed binaries
         shell: bash
@@ -68,17 +63,15 @@ jobs:
         id: target
         shell: bash
         run: |
-          LATEST=$(sh scripts/resolve-easyp.sh latest 2>/dev/null || true)
+          LATEST=$(bash scripts/resolve-easyp.sh latest | awk -F= '$1=="tag"{print $2}')
           case "$LATEST" in
             v1.*)
-              if curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"; then
-                echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
-              else
-                echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
-              fi
+              curl -fsSI --retry 2 --max-time 10 -o /dev/null "https://github.com/easyp-tech/easyp/releases/download/${LATEST}/easyp-${LATEST#v}-checksums.txt"
+              echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "version=${{ env.NIGHTLY_FALLBACK_VERSION }}" >> "$GITHUB_OUTPUT"
+              echo "error: expected latest release to be v1.*, got '${LATEST}'" >&2
+              exit 1
               ;;
           esac
 
@@ -90,7 +83,7 @@ jobs:
           linters:
             default: STANDARD
           breaking:
-            baseline: git:main
+            baseline: main
             categories: [FILE]
           EOF
           cat > test-v1-nomod/proto/hello/v1/hello.proto <<'EOF'
@@ -138,8 +131,8 @@ jobs:
           root: proto
           against: main
 
-      - name: Setup EasyP once for module fixture
-        uses: ./setup
+      - name: Setup EasyP once for module fixture (root action)
+        uses: ./
         with:
           version: ${{ steps.target.outputs.version }}
 
@@ -151,7 +144,7 @@ jobs:
           roots proto
           EOF
           cat > test-v1-mod/protobuf.lock <<'EOF'
-          version: 1
+          version: v1
           modules: []
           EOF
           cat > test-v1-mod/easyp.yaml <<'EOF'
@@ -159,7 +152,7 @@ jobs:
           linters:
             default: STANDARD
           breaking:
-            baseline: git:main
+            baseline: main
             categories: [FILE]
           EOF
           cat > test-v1-mod/easyp.gen.yaml <<'EOF'
@@ -168,13 +161,25 @@ jobs:
             - name: python
               out: gen/python
           EOF
+          cat > test-v1-mod/proto/demo/v1/types.proto <<'EOF'
+          syntax = "proto3";
+
+          package demo.v1;
+
+          message Metadata {
+            string request_id = 1;
+          }
+          EOF
           cat > test-v1-mod/proto/demo/v1/demo.proto <<'EOF'
           syntax = "proto3";
 
           package demo.v1;
 
+          import "demo/v1/types.proto";
+
           message PingRequest {
             string message = 1;
+            Metadata metadata = 2;
           }
 
           message PingResponse {

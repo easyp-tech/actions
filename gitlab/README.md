@@ -12,7 +12,7 @@ include:
   - remote: 'https://easyp.tech/ci/gitlab.yml'
 
 variables:
-  EASYP_VERSION: "v1.0.0"
+  EASYP_VERSION: "v1.0.1"
   EASYP_PROTO_PATH: "proto"
   EASYP_GEN_CHECK_PATH: "gen"
 
@@ -45,7 +45,7 @@ Override `image:` on `.easyp:generate` (for example `golang:1.26`) when running 
 
 | Variable | Default | Description |
 |---|---|---|
-| `EASYP_VERSION` | `latest` | EasyP release tag (pin e.g. `v1.0.0` or `v1.0.0-nightly.20261014.1`) |
+| `EASYP_VERSION` | `latest` | EasyP release tag (pin e.g. `v1.0.1`) |
 | `EASYP_IMAGE` | `ghcr.io/easyp-tech/easyp:${EASYP_VERSION}` | Container image used by `.easyp:base` |
 | `EASYP_FROZEN` | `true` | Pass `--frozen` whenever `protobuf.lock` is present |
 | `EASYP_PROTO_PATH` | `.` | Passed to `--path` on `lint` and `breaking` |
@@ -57,3 +57,11 @@ Override `image:` on `.easyp:generate` (for example `golang:1.26`) when running 
 | `EASYP_GEN_ALL` | `false` | Pass `--all` to `generate` |
 | `EASYP_GEN_VERIFY_CLEAN` | `true` | Fail if generated output differs from Git |
 | `EASYP_GEN_CHECK_PATH` | `.` | Path checked for clean generated output |
+
+## GitLab 16+ CI/CD Catalog Mirror
+
+The repository root includes `.gitlab-ci.yml` (smoke tests + `release-cli` catalog publishing job on SemVer tags `vX.Y.Z`) and `.github/workflows/sync-gitlab.yml` for automated mirroring from GitHub. To publish components on GitLab.com or a self-hosted GitLab instance:
+
+1. Create the mirror project (e.g. `gitlab.com/easyp-tech/actions`) and enable **Settings → General → Visibility → CI/CD Catalog project**.
+2. Add a GitLab Project Access Token with `write_repository` scope as GitHub Actions secret `GITLAB_TOKEN` (and optionally `vars.GITLAB_MIRROR_REPO` for self-hosted GitLab).
+3. Run the `sync-gitlab` workflow or push a SemVer tag `vX.Y.Z`.

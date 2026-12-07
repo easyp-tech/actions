@@ -1,32 +1,28 @@
 #!/usr/bin/env bash
-# Validate GitLab CI YAML syntax (remote template + GitLab 16+ components) and
-# run an end-to-end containerized smoke test of the EasyP v1 commands against
-# the latest stable EasyP v1 Docker image (falling back to nightly pre-GA).
+# Validate GitLab CI YAML syntax (remote template + GitLab 16+ components + catalog pipeline)
+# and run an end-to-end containerized smoke test of the EasyP v1 commands against
+# the latest stable EasyP v1 Docker image.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FALLBACK_VERSION="v1.0.0-nightly.20261014.1"
 if [ -n "${EASYP_TEST_VERSION:-}" ]; then
   EASYP_VERSION="${EASYP_TEST_VERSION}"
 else
-  LATEST_VERSION=$(sh "${ROOT_DIR}/scripts/resolve-easyp.sh" latest 2>/dev/null || true)
+  LATEST_VERSION=$(bash "${ROOT_DIR}/scripts/resolve-easyp.sh" latest | awk -F= '$1=="tag"{print $2}')
   case "${LATEST_VERSION}" in
     v1.*)
-      if command -v docker >/dev/null 2>&1 && docker manifest inspect "ghcr.io/easyp-tech/easyp:${LATEST_VERSION}" >/dev/null 2>&1; then
-        EASYP_VERSION="${LATEST_VERSION}"
-      else
-        EASYP_VERSION="${FALLBACK_VERSION}"
-      fi
+      EASYP_VERSION="${LATEST_VERSION}"
       ;;
     *)
-      EASYP_VERSION="${FALLBACK_VERSION}"
+      echo "error: expected latest release to be v1.*, got '${LATEST_VERSION}'" >&2
+      exit 1
       ;;
   esac
 fi
 EASYP_IMAGE="ghcr.io/easyp-tech/easyp:${EASYP_VERSION}"
 
 echo "Validating GitLab CI YAML files..."
-for f in "${ROOT_DIR}/gitlab/easyp.gitlab-ci.yml" "${ROOT_DIR}"/templates/*.yml; do
+for f in "${ROOT_DIR}/.gitlab-ci.yml" "${ROOT_DIR}/gitlab/easyp.gitlab-ci.yml" "${ROOT_DIR}"/templates/*.yml; do
   ruby -ryaml -e 'YAML.load_stream(File.read(ARGV[0]))' "$f"
   echo "  YAML OK: ${f#${ROOT_DIR}/}"
 done
@@ -47,7 +43,7 @@ roots proto
 EOF
 
 cat > "${TMPDIR_WORK}/protobuf.lock" <<'EOF'
-version: 1
+version: v1
 modules: []
 EOF
 
@@ -56,7 +52,7 @@ version: v1
 linters:
   default: STANDARD
 breaking:
-  baseline: git:main
+  baseline: main
   categories: [FILE]
 EOF
 

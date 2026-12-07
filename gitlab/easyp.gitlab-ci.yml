@@ -4,7 +4,7 @@
 #   include:
 #     - remote: 'https://easyp.tech/ci/gitlab.yml'
 #
-# Override EASYP_VERSION (e.g. "v1.0.0" or "v1.0.0-nightly.20261014.1") in your
+# Override EASYP_VERSION (e.g. "v1.0.1") in your
 # pipeline variables, then extend any combination of:
 #   .easyp:validate-config, .easyp:lint, .easyp:breaking, .easyp:generate
 

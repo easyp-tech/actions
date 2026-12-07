@@ -3,7 +3,7 @@ description: 'Install and cache the EasyP CLI (easyp and easyp-mcp) with SHA-256
 
 inputs:
   version:
-    description: 'EasyP release tag to install (for example v1.0.0, v1.0.0-nightly.20261014.1, or latest)'
+    description: 'EasyP release tag to install (for example v1.0.1, v0.17.0, or latest)'
     required: false
     default: 'latest'
   cache:

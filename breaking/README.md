@@ -11,7 +11,7 @@ Runs `easyp breaking` against a Git branch, tag, or commit SHA and emits GitHub 
 
 - uses: easyp-tech/actions/breaking@v1
   with:
-    version: v1.0.0
+    version: v1.0.1
     directory: proto
     against: origin/${{ github.base_ref }}
 ```
