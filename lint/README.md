@@ -7,7 +7,7 @@ Runs `easyp lint` with JSON output parsed into GitHub Actions `::error` annotati
 ```yaml
 - uses: easyp-tech/actions/lint@v1
   with:
-    version: v1.0.0
+    version: v1.0.1
     directory: proto
 ```
 

@@ -7,7 +7,7 @@ Validates EasyP v1 configuration files (`easyp.yaml`, `easyp.gen.yaml`, `protobu
 ```yaml
 - uses: easyp-tech/actions/validate-config@v1
   with:
-    version: v1.0.0
+    version: v1.0.1
 ```
 
 ## Inputs

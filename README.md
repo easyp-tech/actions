@@ -8,7 +8,7 @@ All actions run native SHA-256-verified EasyP binaries across **Linux, macOS, an
 
 | Action | Description |
 |---|---|
-| [`easyp-tech/actions/setup`](./setup) | Install and cache `easyp` and `easyp-mcp` on `PATH` |
+| [`easyp-tech/actions`](./action.yml) / [`easyp-tech/actions/setup`](./setup) | Install and cache `easyp` and `easyp-mcp` on `PATH` |
 | [`easyp-tech/actions/validate-config`](./validate-config) | Validate v1 `easyp.yaml`, `easyp.gen.yaml`, and `protobuf.mod` with annotations |
 | [`easyp-tech/actions/lint`](./lint) | Run `easyp lint` (with `--frozen` and optional `protobuf.mod`) and emit annotations |
 | [`easyp-tech/actions/breaking`](./breaking) | Run `easyp breaking` against a Git ref and emit annotations |
@@ -16,7 +16,7 @@ All actions run native SHA-256-verified EasyP binaries across **Linux, macOS, an
 
 ### Quick Start (EasyP v1)
 
-Pin `EASYP_VERSION` to a release tag such as `v1.0.0`. Once `setup` runs, subsequent actions in the same job reuse the installed binary automatically:
+Pin `EASYP_VERSION` to a release tag such as `v1.0.1` (or omit `version` to use `latest`). Once `easyp-tech/actions@v1` (or `easyp-tech/actions/setup@v1`) runs, subsequent actions in the same job reuse the installed binary automatically:
 
 ```yaml
 name: protobuf-ci
@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 env:
-  EASYP_VERSION: v1.0.0
+  EASYP_VERSION: v1.0.1
 
 jobs:
   verify:
@@ -72,7 +72,7 @@ include:
   - remote: 'https://easyp.tech/ci/gitlab.yml'
 
 variables:
-  EASYP_VERSION: "v1.0.0"
+  EASYP_VERSION: "v1.0.1"
   EASYP_PROTO_PATH: "proto"
   EASYP_GEN_CHECK_PATH: "gen"
 

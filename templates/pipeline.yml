@@ -5,7 +5,7 @@ spec:
       description: "GitLab CI stage for EasyP jobs"
     version:
       default: "latest"
-      description: "EasyP version tag (e.g. v1.0.0 or v1.0.0-nightly.20261014.1)"
+      description: "EasyP version tag (e.g. v1.0.1 or latest)"
     image:
       default: ""
       description: "Optional custom container image (defaults to ghcr.io/easyp-tech/easyp:<version>)"

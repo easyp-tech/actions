@@ -7,7 +7,7 @@ Runs `easyp generate` and optionally fails the job if committed generated files 
 ```yaml
 - uses: easyp-tech/actions/generate@v1
   with:
-    version: v1.0.0
+    version: v1.0.1
     check-path: gen
 ```
 

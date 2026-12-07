@@ -1,0 +1,50 @@
+name: sync-gitlab
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Mirror to GitLab
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GitLab mirror configuration
+        id: cfg
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if [ -z "${GITLAB_TOKEN}" ]; then
+            echo "Skipping GitLab mirror sync: secret GITLAB_TOKEN is not configured yet."
+            echo "Configure GITLAB_TOKEN (and optionally vars.GITLAB_MIRROR_REPO) to enable automatic mirroring to GitLab CI/CD Catalog."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository with full history
+        if: steps.cfg.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push branch and tags to GitLab
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_USER: ${{ vars.GITLAB_MIRROR_USER || 'oauth2' }}
+          GITLAB_REPO: ${{ vars.GITLAB_MIRROR_REPO || 'gitlab.com/easyp-tech/actions.git' }}
+        run: |
+          set -euo pipefail
+          REMOTE_URL="https://${GITLAB_USER}:${GITLAB_TOKEN}@${GITLAB_REPO}"
+          if [ "${GITHUB_REF_TYPE}" = "branch" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            git push "${REMOTE_URL}" "HEAD:refs/heads/master"
+          fi
+          git push "${REMOTE_URL}" --tags --force
